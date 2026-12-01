@@ -10,4 +10,11 @@ public class PersistedUriPermissionsImpl(private val context: Context) : Persist
   public override fun persistedUris(): Set<Uri> {
     return context.contentResolver.persistedUriPermissions.map { it.uri }.toSet()
   }
+
+  public override fun writableUris(): Set<Uri> {
+    return context.contentResolver.persistedUriPermissions
+      .filter { it.isWritePermission }
+      .map { it.uri }
+      .toSet()
+  }
 }

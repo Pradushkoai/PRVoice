@@ -52,7 +52,11 @@ internal constructor(
         it.toMap()
       }
       .combine(grantsChanged) { stored, _ ->
-        StoredFolders(stored = stored, withAccess = persistedUriPermissions.persistedUris())
+        StoredFolders(
+          stored = stored,
+          withAccess = persistedUriPermissions.persistedUris(),
+          writable = persistedUriPermissions.writableUris(),
+        )
       }
       // reading the access asks the system, which the library would otherwise do on the main thread
       // at start
@@ -77,6 +81,14 @@ internal constructor(
     return storedFolders.map { folders ->
       folders.stored.mapValues { (_, uris) ->
         uris.filter { it !in folders.withAccess }
+      }
+    }
+  }
+
+  public override fun writable(): Flow<Map<FolderType, List<Uri>>> {
+    return storedFolders.map { folders ->
+      folders.stored.mapValues { (_, uris) ->
+        uris.filter { it in folders.writable }
       }
     }
   }
@@ -176,4 +188,5 @@ internal constructor(
 private class StoredFolders(
   val stored: Map<FolderType, Set<Uri>>,
   val withAccess: Set<Uri>,
+  val writable: Set<Uri>,
 )

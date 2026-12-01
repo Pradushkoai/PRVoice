@@ -24,6 +24,7 @@ class AudiobookFoldersImplTest {
 
   private val stores = FolderType.entries.associateWith { MemoryDataStore(emptySet<Uri>()) }
   private val withAccess = mutableSetOf<Uri>()
+  private val readOnly = mutableSetOf<Uri>()
   private val uri =
     DocumentsContract.buildTreeDocumentUri(
       "com.android.externalstorage.documents",
@@ -47,6 +48,8 @@ class AudiobookFoldersImplTest {
       persistedUriPermissions =
         object : PersistedUriPermissions {
           override fun persistedUris(): Set<Uri> = withAccess.toSet()
+
+          override fun writableUris(): Set<Uri> = withAccess.toSet() - readOnly
         },
     )
 
@@ -136,6 +139,26 @@ class AudiobookFoldersImplTest {
     shadowOf(Looper.getMainLooper()).idle()
 
     assertEquals(emptyList(), folders.withoutAccess().first().getValue(FolderType.Root))
+  }
+
+  @Test
+  fun `a folder that is only readable is listed but is no download destination`() = runTest {
+    stores.getValue(FolderType.Root).updateData { setOf(uri) }
+    withAccess += uri
+    readOnly += uri
+    val folders = folders()
+
+    assertEquals(listOf(uri), folders.all().first().getValue(FolderType.Root).map { it.uri })
+    assertEquals(emptyList(), folders.writable().first().getValue(FolderType.Root))
+  }
+
+  @Test
+  fun `a folder with write access is a download destination`() = runTest {
+    stores.getValue(FolderType.Root).updateData { setOf(uri) }
+    withAccess += uri
+    val folders = folders()
+
+    assertEquals(listOf(uri), folders.writable().first().getValue(FolderType.Root))
   }
 
   private fun context(resolver: ContentResolver): Context = mockk {
