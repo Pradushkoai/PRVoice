@@ -8,6 +8,8 @@ enum class DownloadState {
   /** A torrent whose file list is still being fetched from the swarm. */
   RESOLVING,
   RUNNING,
+  /** Every file is fetched and is being copied into the folder of the library. */
+  IMPORTING,
   PAUSED,
   FAILED,
   DONE,
@@ -46,6 +48,8 @@ enum class DownloadError {
   NETWORK,
   CHANGED,
   NO_FOLDER,
+  /** The library folder is there, but the book could not be written into it. */
+  WRITE,
   NO_METADATA,
   UNKNOWN,
 }

@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,9 +39,15 @@ import voice.core.downloader.DownloadState
 import voice.core.downloader.DownloadWithProgress
 import voice.core.strings.R as StringsR
 import voice.core.ui.icons.VoiceIcons
+import voice.navigation.Destination
+import voice.navigation.Navigator
+import voice.navigation.Origin
 
 @Inject
-class DownloadsViewModel(private val downloadManager: BookDownloadManager) {
+class DownloadsViewModel(
+  private val downloadManager: BookDownloadManager,
+  private val navigator: Navigator,
+) {
 
   val downloads = downloadManager.downloads
 
@@ -49,6 +56,9 @@ class DownloadsViewModel(private val downloadManager: BookDownloadManager) {
   fun resume(id: String) = downloadManager.resume(id)
 
   fun delete(id: String) = downloadManager.delete(id)
+
+  /** Opens the picker that adds a writable library folder for the failed downloads. */
+  fun addFolder() = navigator.goTo(Destination.AddContent(Origin.Default))
 }
 
 @Composable
@@ -60,6 +70,7 @@ internal fun DownloadsScreen() {
     onPause = viewModel::pause,
     onResume = viewModel::resume,
     onDelete = viewModel::delete,
+    onAddFolder = viewModel::addFolder,
   )
 }
 
@@ -70,6 +81,7 @@ internal fun DownloadsScreen(
   onPause: (String) -> Unit,
   onResume: (String) -> Unit,
   onDelete: (String) -> Unit,
+  onAddFolder: () -> Unit,
 ) {
   Scaffold(
     topBar = {
@@ -100,6 +112,7 @@ internal fun DownloadsScreen(
           onPause = onPause,
           onResume = onResume,
           onDelete = onDelete,
+          onAddFolder = onAddFolder,
         )
       }
     }
@@ -112,6 +125,7 @@ private fun DownloadRow(
   onPause: (String) -> Unit,
   onResume: (String) -> Unit,
   onDelete: (String) -> Unit,
+  onAddFolder: () -> Unit,
 ) {
   val state = download.download.state
   Surface(
@@ -140,6 +154,7 @@ private fun DownloadRow(
       when (state) {
         DownloadState.RUNNING,
         DownloadState.QUEUED,
+        DownloadState.IMPORTING,
         DownloadState.PAUSED -> {
           LinearProgressIndicator(
             progress = { download.fraction },
@@ -174,6 +189,8 @@ private fun DownloadRow(
               }
             DownloadState.RESOLVING ->
               stringResource(StringsR.string.bookdownload_details_resolving)
+            DownloadState.IMPORTING ->
+              stringResource(StringsR.string.bookdownload_details_importing)
             DownloadState.PAUSED -> stringResource(StringsR.string.bookdownload_downloads_pause)
             DownloadState.FAILED ->
               download.download.error?.let { errorText(it) }
@@ -189,7 +206,8 @@ private fun DownloadRow(
           when (state) {
             DownloadState.QUEUED,
             DownloadState.RUNNING,
-            DownloadState.RESOLVING ->
+            DownloadState.RESOLVING,
+            DownloadState.IMPORTING ->
               IconButton(onClick = { onPause(download.download.id) }) {
                 Icon(
                   VoiceIcons.Pause,
@@ -213,6 +231,11 @@ private fun DownloadRow(
               contentDescription = stringResource(StringsR.string.bookdownload_downloads_delete),
             )
           }
+        }
+      }
+      if (state == DownloadState.FAILED && download.download.error.needsFolder()) {
+        OutlinedButton(onClick = onAddFolder, modifier = Modifier.fillMaxWidth()) {
+          Text(stringResource(StringsR.string.bookdownload_error_add_folder))
         }
       }
     }

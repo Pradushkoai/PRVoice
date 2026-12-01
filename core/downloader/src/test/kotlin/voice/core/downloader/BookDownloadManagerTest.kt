@@ -9,6 +9,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -25,6 +26,9 @@ import voice.core.scanner.MediaScanTrigger
 class BookDownloadManagerTest {
 
   private val store = BookDownloadStore(MemoryDataStore<List<BookDownload>>(emptyList()))
+
+  /** The private directory of the last manager a test built, for payload assertions. */
+  private lateinit var lastAppDir: java.io.File
 
   @AfterTest
   fun tearDown() {
@@ -58,10 +62,12 @@ class BookDownloadManagerTest {
   private class TestFolderProvider : DownloadFolderProvider {
     val opened = mutableListOf<BookDownload>()
     var failWith: Exception? = null
+    var onOpen: () -> Unit = {}
     val written = mutableListOf<String>()
 
     override suspend fun openFolder(download: BookDownload): BookDownloadFolder {
       opened.add(download)
+      onOpen()
       failWith?.let { throw it }
       return BookDownloadFolder(
         uri = "folder://${download.id}",
@@ -315,6 +321,110 @@ class BookDownloadManagerTest {
   }
 
   @Test
+  fun `a torrent opens the library folder before it asks the swarm`() = runTest {
+    val events = mutableListOf<String>()
+    val folderProvider = TestFolderProvider().apply { onOpen = { events.add("folder") } }
+    val torrentEngine =
+      object : FakeTorrentEngine() {
+        override suspend fun resolve(
+          ref: TorrentRef,
+          cacheDir: java.io.File,
+        ): ResolvedTorrent = super.resolve(ref, cacheDir).also { events.add("resolve") }
+      }
+    val manager = manager(RecordingEngine(), folderProvider, torrentEngine)
+
+    manager.start()
+    manager.enqueue(torrentBook("Гоголь"), sourceName = "Rutor")
+    advanceUntilIdle()
+
+    // a missing folder fails straight away instead of after hundreds of megabytes
+    assertEquals(listOf("folder", "resolve"), events)
+  }
+
+  @Test
+  fun `a torrent without a writable folder fails before it downloads`() = runTest {
+    val engine = RecordingEngine()
+    val torrentEngine = FakeTorrentEngine()
+    val folderProvider = TestFolderProvider().apply { failWith = NoWritableLibraryFolder() }
+    val manager = manager(engine, folderProvider, torrentEngine)
+
+    manager.start()
+    manager.enqueue(torrentBook("Гоголь"), sourceName = "Rutor")
+    advanceUntilIdle()
+
+    val download = manager.downloads.value.single().download
+    assertEquals(DownloadState.FAILED, download.state)
+    assertEquals(DownloadError.NO_FOLDER, download.error)
+    // the swarm was never asked, so nothing was fetched
+    assertTrue(torrentEngine.resolved.isEmpty())
+  }
+
+  @Test
+  fun `a failing torrent keeps the metadata it already fetched`() = runTest {
+    val torrentEngine =
+      object : FakeTorrentEngine() {
+        override suspend fun download(
+          torrent: ResolvedTorrent,
+          saveDir: java.io.File,
+          files: List<TorrentFile>,
+          onStats: suspend (TorrentStats) -> Unit,
+        ) {
+          throw java.io.IOException("the connection dropped")
+        }
+      }
+    val manager = manager(RecordingEngine(), TestFolderProvider(), torrentEngine)
+
+    manager.start()
+    manager.enqueue(torrentBook("Гоголь"), sourceName = "Rutor")
+    advanceUntilIdle()
+
+    val download = manager.downloads.value.single().download
+    assertEquals(DownloadState.FAILED, download.state)
+    assertEquals(DownloadError.NETWORK, download.error)
+    // the failed entry still knows the files and the size, so the screen can show them
+    assertEquals(listOf("Book/01.mp3"), download.torrentFiles)
+    assertEquals(100L, download.totalBytes)
+  }
+
+  @Test
+  fun `a folder that can not be written into is no network problem`() = runTest {
+    val folderProvider = TestFolderProvider().apply { failWith = LibraryWriteFailed() }
+    val manager = manager(RecordingEngine(), folderProvider)
+
+    manager.start()
+    manager.enqueue(book("Гоголь"), sourceName = "Baza-knig")
+    advanceUntilIdle()
+
+    val download = manager.downloads.value.single().download
+    assertEquals(DownloadState.FAILED, download.state)
+    assertEquals(DownloadError.WRITE, download.error)
+  }
+
+  @Test
+  fun `deleting a download removes the payload of the torrent`() = runTest {
+    val engine = RecordingEngine()
+    val manager = manager(engine)
+    manager.start()
+    manager.enqueue(book("Гоголь"), sourceName = "Baza-knig")
+    advanceUntilIdle()
+
+    val id =
+      BookDownloadManager.downloadIdOf(
+        SearchResult(sourceId = "bazaknig", title = "Гоголь", url = "https://example.com/Гоголь"),
+      )
+    val payload =
+      java.io.File(lastAppDir, "torrentDownloads/files/${kotlin.math.abs(id.hashCode())}")
+    payload.mkdirs()
+    assertTrue(payload.exists())
+
+    manager.delete(id)
+    advanceUntilIdle()
+
+    assertTrue(manager.downloads.value.isEmpty())
+    assertTrue(!payload.exists())
+  }
+
+  @Test
   fun `a torrent download resolves its files and lands in the library`() = runTest {
     val engine = RecordingEngine()
     val torrentEngine = FakeTorrentEngine()
@@ -368,6 +478,7 @@ class BookDownloadManagerTest {
     Dispatchers.setMain(dispatcher)
     val appDir = kotlin.io.path.createTempDirectory("managerTest").toFile()
     appDir.deleteOnExit()
+    lastAppDir = appDir
     return BookDownloadManager(
       store = store,
       folderProvider = folderProvider,
@@ -375,6 +486,10 @@ class BookDownloadManagerTest {
       torrentEngine = torrentEngine,
       mediaScanTrigger = mockk<MediaScanTrigger>(relaxed = true),
       notifications = mockk<DownloadNotifications>(relaxed = true),
+      audiobookFolders =
+        mockk(relaxed = true) {
+          every { writable() } returns flowOf(emptyMap())
+        },
       context =
         mockk(relaxed = true) {
           every { filesDir } returns appDir

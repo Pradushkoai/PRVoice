@@ -81,6 +81,7 @@
     <string name="book.download.waiting_for_wifi">Ожидание Wi-Fi</string>
     <string name="bookdownload.details.download">Скачать в библиотеку</string>
     <string name="bookdownload.details.files">Файлов: %1$d</string>
+    <string name="bookdownload.details.importing">Копирование в библиотеку…</string>
     <string name="bookdownload.details.in_library">В библиотеке</string>
     <string name="bookdownload.details.peers">%1$d сидов · %2$d пиров</string>
     <string name="bookdownload.details.progress">Загружено %1$d из %2$d файлов</string>
@@ -93,11 +94,13 @@
     <string name="bookdownload.downloads.pause">Пауза</string>
     <string name="bookdownload.downloads.resume">Продолжить</string>
     <string name="bookdownload.downloads.title">Загрузки</string>
+    <string name="bookdownload.error.add_folder">Добавить папку библиотеки</string>
     <string name="bookdownload.error.changed">Сайт изменился, источник нужно обновить</string>
     <string name="bookdownload.error.network">Не удалось скачать. Проверьте подключение и попробуйте ещё раз</string>
     <string name="bookdownload.error.no_metadata">Не удалось прочитать торрент. Возможно, нет раздающих</string>
     <string name="bookdownload.error.no_folder">Сначала добавьте папку библиотеки, затем скачивайте книгу</string>
     <string name="bookdownload.error.unknown">Не удалось скачать</string>
+    <string name="bookdownload.error.write">Не удалось записать в папку библиотеки. Проверьте, что она доступна для записи</string>
     <string name="bookdownload.notification.channel">Загрузки книг</string>
     <string name="bookdownload.notification.active">Скачивание книг</string>
     <string name="bookdownload.notification.done">Можно слушать</string>

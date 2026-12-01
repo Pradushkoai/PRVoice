@@ -42,6 +42,7 @@ import voice.core.booksources.BookInfo
 import voice.core.booksources.DownloadSpec
 import voice.core.booksources.SearchResult
 import voice.core.common.rootGraphAs
+import voice.core.downloader.DownloadError
 import voice.core.downloader.DownloadState
 import voice.core.downloader.DownloadWithProgress
 import voice.core.strings.R as StringsR
@@ -64,6 +65,7 @@ internal fun BookDetailsScreen(result: SearchResult) {
     onDownloadClick = viewModel::onDownloadClick,
     onPauseClick = viewModel::onPauseClick,
     onResumeClick = viewModel::onResumeClick,
+    onAddFolderClick = viewModel::onAddFolderClick,
   )
 }
 
@@ -79,6 +81,7 @@ internal fun BookDetailsScreen(
   onDownloadClick: () -> Unit,
   onPauseClick: () -> Unit,
   onResumeClick: () -> Unit,
+  onAddFolderClick: () -> Unit,
 ) {
   Scaffold(
     topBar = {
@@ -118,6 +121,7 @@ internal fun BookDetailsScreen(
             onDownloadClick = onDownloadClick,
             onPauseClick = onPauseClick,
             onResumeClick = onResumeClick,
+            onAddFolderClick = onAddFolderClick,
           )
       }
     }
@@ -131,6 +135,7 @@ private fun BookDetailsContent(
   onDownloadClick: () -> Unit,
   onPauseClick: () -> Unit,
   onResumeClick: () -> Unit,
+  onAddFolderClick: () -> Unit,
 ) {
   Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -189,6 +194,7 @@ private fun BookDetailsContent(
       onDownloadClick = onDownloadClick,
       onPauseClick = onPauseClick,
       onResumeClick = onResumeClick,
+      onAddFolderClick = onAddFolderClick,
     )
   }
 }
@@ -200,6 +206,7 @@ private fun DownloadSection(
   onDownloadClick: () -> Unit,
   onPauseClick: () -> Unit,
   onResumeClick: () -> Unit,
+  onAddFolderClick: () -> Unit,
 ) {
   val torrent = content.files is DownloadSpec.Torrent
   when {
@@ -275,13 +282,16 @@ private fun DownloadSection(
               }
             DownloadState.RESOLVING ->
               stringResource(StringsR.string.bookdownload_details_resolving)
+            DownloadState.IMPORTING ->
+              stringResource(StringsR.string.bookdownload_details_importing)
             else -> download.download.error?.let { errorText(it) } ?: ""
           }
         Text(text, style = MaterialTheme.typography.bodyMedium)
         when (state) {
           DownloadState.QUEUED,
           DownloadState.RUNNING,
-          DownloadState.RESOLVING ->
+          DownloadState.RESOLVING,
+          DownloadState.IMPORTING ->
             IconButton(onClick = onPauseClick) {
               Icon(
                 VoiceIcons.Pause,
@@ -294,9 +304,18 @@ private fun DownloadSection(
             }
         }
       }
+      if (state == DownloadState.FAILED && download.download.error.needsFolder()) {
+        OutlinedButton(onClick = onAddFolderClick, modifier = Modifier.fillMaxWidth()) {
+          Text(stringResource(StringsR.string.bookdownload_error_add_folder))
+        }
+      }
     }
   }
 }
+
+/** Whether the failure goes away once a writable library folder is there. */
+internal fun DownloadError?.needsFolder(): Boolean =
+  this == DownloadError.NO_FOLDER || this == DownloadError.WRITE
 
 /** Formats a byte count without pulling in a formatter, e.g. `12,3 МБ`. */
 internal fun formatBytes(bytes: Long): String {
@@ -321,6 +340,8 @@ internal fun errorText(error: voice.core.downloader.DownloadError): String =
       stringResource(StringsR.string.bookdownload_error_changed)
     voice.core.downloader.DownloadError.NO_FOLDER ->
       stringResource(StringsR.string.bookdownload_error_no_folder)
+    voice.core.downloader.DownloadError.WRITE ->
+      stringResource(StringsR.string.bookdownload_error_write)
     voice.core.downloader.DownloadError.NO_METADATA ->
       stringResource(StringsR.string.bookdownload_error_no_metadata)
     voice.core.downloader.DownloadError.UNKNOWN ->

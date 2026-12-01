@@ -9,6 +9,7 @@ import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -22,6 +23,8 @@ import voice.core.booksources.SourceChanged
 import voice.core.booksources.SourceUnavailable
 import voice.core.common.DispatcherProvider
 import voice.core.common.MainScope
+import voice.core.data.folders.AudiobookFolders
+import voice.core.data.folders.FolderType
 import voice.core.logging.api.Logger
 import voice.core.scanner.MediaScanTrigger
 
@@ -38,6 +41,7 @@ class BookDownloadManager(
   private val torrentEngine: TorrentEngine,
   private val mediaScanTrigger: MediaScanTrigger,
   private val notifications: DownloadNotifications,
+  private val audiobookFolders: AudiobookFolders,
   private val context: Application,
   dispatcherProvider: DispatcherProvider,
 ) {
@@ -91,9 +95,14 @@ class BookDownloadManager(
     scope.launch {
       store.updateData { downloads ->
         downloads.map {
-          if (it.state == DownloadState.RUNNING) it.copy(state = DownloadState.QUEUED) else it
+          if (it.state == DownloadState.RUNNING || it.state == DownloadState.IMPORTING) {
+            it.copy(state = DownloadState.QUEUED)
+          } else {
+            it
+          }
         }
       }
+      deleteOrphanedTorrentDirs()
       var firstValue = true
       store.data.collect { value ->
         persisted.value = value
@@ -101,6 +110,45 @@ class BookDownloadManager(
           firstValue = false
           startNext()
         }
+      }
+    }
+    restartDownloadsWithoutFolder()
+  }
+
+  /**
+   * A download that failed because the library had no writable folder starts again on its own once
+   * one is added, so the listener doesn't have to find the failed entry and press continue.
+   */
+  private fun restartDownloadsWithoutFolder() {
+    scope.launch {
+      // only a folder that appears while the app runs is news; at start the queue is left as it is,
+      // so a download that keeps failing doesn't refetch itself on every launch
+      var firstEmission = true
+      audiobookFolders.writable().collect { folders ->
+        if (firstEmission) {
+          firstEmission = false
+          return@collect
+        }
+        val hasDestination =
+          folders[FolderType.Root].orEmpty().isNotEmpty() ||
+            folders[FolderType.Author].orEmpty().isNotEmpty()
+        if (!hasDestination) return@collect
+        val waiting =
+          store.data
+            .first()
+            .filter {
+              it.state == DownloadState.FAILED &&
+                (it.error == DownloadError.NO_FOLDER || it.error == DownloadError.WRITE)
+            }
+            .map { it.id }
+            .toSet()
+        if (waiting.isEmpty()) return@collect
+        store.updateData { downloads ->
+          downloads.map {
+            if (it.id in waiting) it.copy(state = DownloadState.QUEUED, error = null) else it
+          }
+        }
+        startNext()
       }
     }
   }
@@ -160,6 +208,7 @@ class BookDownloadManager(
             it.id == id &&
               (it.state == DownloadState.QUEUED ||
                 it.state == DownloadState.RUNNING ||
+                it.state == DownloadState.IMPORTING ||
                 it.state == DownloadState.RESOLVING)
           ) {
             it.copy(state = DownloadState.PAUSED)
@@ -190,12 +239,17 @@ class BookDownloadManager(
   }
 
   fun delete(id: String) {
-    if (id in runningIds.value) {
-      worker?.cancel()
-    }
+    val running = worker.takeIf { id in runningIds.value }
     scope.launch {
+      // the running download may still write into its own directory, so wait for it to stop first
+      running?.cancelAndJoin()
       fileProgress.update { it - id }
+      torrentStats.update { it - id }
       store.updateData { downloads -> downloads.filterNot { it.id == id } }
+      withContext(ioContext) {
+        torrentSaveDir(id).deleteRecursively()
+        torrentCacheDir(id).deleteRecursively()
+      }
       startNext()
     }
   }
@@ -230,7 +284,9 @@ class BookDownloadManager(
       } catch (exception: Exception) {
         // the message of an http or SAF exception can contain urls, so only its type is logged
         Logger.w("A book download failed with ${exception::class.simpleName}")
-        current = current.copy(state = DownloadState.FAILED, error = errorOf(exception))
+        // the run persisted its progress on the way, so the failure keeps what it already did
+        val latest = store.data.first().firstOrNull { it.id == current.id } ?: current
+        current = latest.copy(state = DownloadState.FAILED, error = errorOf(exception))
         persist(current)
         notifications.failed(current)
       } finally {
@@ -276,6 +332,14 @@ class BookDownloadManager(
     persist(download)
     notifications.showProgress(download)
 
+    // the folder is the destination of the copy below, so it has to be there before the swarm is
+    // asked for a single byte; without it the download would fill the app storage for nothing
+    val folder = folderProvider.openFolder(download)
+    if (download.folderUri == null) {
+      download = download.copy(folderUri = folder.uri)
+      persist(download)
+    }
+
     val cacheDir = torrentCacheDir(download.id)
     val resolved = torrentEngine.resolve(download.torrent!!, cacheDir)
     if (resolved.audioFiles.isEmpty()) throw NoMetadata()
@@ -311,38 +375,59 @@ class BookDownloadManager(
     )
     torrentStats.update { it - download.id }
 
+    download =
+      download.copy(state = DownloadState.IMPORTING, progressBytes = download.totalBytes ?: 0)
+    persist(download)
+    notifications.showProgress(download)
+
     // the library folder is a SAF document, so the finished files move over stream by stream
-    val folder = folderProvider.openFolder(download)
-    if (download.folderUri == null) {
-      download = download.copy(folderUri = folder.uri)
-    }
     withContext(ioContext) {
       resolved.audioFiles.forEach { file ->
         val source = File(saveDir, file.path)
         // torrents carry their files in folders, while the library wants one folder per book
         val fileName = file.path.flattenedFileName()
-        folder.writer.outputStream(fileName).use { output ->
-          source.inputStream().use { input -> input.copyTo(output) }
+        try {
+          folder.writer.outputStream(fileName).use { output ->
+            source.inputStream().use { input -> input.copyTo(output) }
+          }
+        } catch (exception: IOException) {
+          // the source is a file of the app, so a failure here is the library folder, not the net
+          throw LibraryWriteFailed(exception)
         }
       }
     }
     saveDir.deleteRecursively()
     cacheDir.deleteRecursively()
-    return download.copy(
-      progressBytes = download.totalBytes ?: 0,
-      completedFiles = resolved.audioFiles.size,
-    )
+    return download.copy(completedFiles = resolved.audioFiles.size)
   }
 
   /** A directory per download, derived from the id so resumes find their files again. */
   private fun torrentDir(
     id: String,
     kind: String,
-  ): File = File(File(context.filesDir, "torrentDownloads/$kind"), abs(id.hashCode()).toString())
+  ): File = File(File(context.filesDir, "torrentDownloads/$kind"), torrentDirName(id))
+
+  private fun torrentDirName(id: String): String = abs(id.hashCode()).toString()
 
   private fun torrentCacheDir(id: String): File = torrentDir(id, "metadata")
 
   private fun torrentSaveDir(id: String): File = torrentDir(id, "files")
+
+  /**
+   * A download that was removed from the queue leaves its payload behind, so everything the queue
+   * doesn't know is deleted on start. A failed download keeps its entry, so a resume finds the
+   * files it already wrote.
+   */
+  private suspend fun deleteOrphanedTorrentDirs() {
+    val known = store.data.first().map { torrentDirName(it.id) }.toSet()
+    withContext(ioContext) {
+      for (kind in TORRENT_DIRS) {
+        File(context.filesDir, "torrentDownloads/$kind").listFiles()?.forEach { dir ->
+          if (dir.name !in known) dir.deleteRecursively()
+        }
+      }
+    }
+  }
 
   private suspend fun persist(download: BookDownload) {
     store.updateData { downloads ->
@@ -355,6 +440,7 @@ class BookDownloadManager(
       is SourceUnavailable -> DownloadError.NETWORK
       is SourceChanged -> DownloadError.CHANGED
       is NoWritableLibraryFolder -> DownloadError.NO_FOLDER
+      is LibraryWriteFailed -> DownloadError.WRITE
       is NoMetadata -> DownloadError.NO_METADATA
       is IOException -> DownloadError.NETWORK
       else -> DownloadError.UNKNOWN
@@ -367,6 +453,9 @@ class BookDownloadManager(
 
     /** How often the byte progress of a torrent lands in the store. */
     private const val STATS_PERSIST_MILLIS = 3000L
+
+    /** The per-download directories the torrent engine keeps below its own folder. */
+    private val TORRENT_DIRS = listOf("files", "metadata")
   }
 }
 

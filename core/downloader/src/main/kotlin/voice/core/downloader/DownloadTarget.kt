@@ -34,4 +34,11 @@ interface DownloadFolderProvider {
   suspend fun openFolder(download: BookDownload): BookDownloadFolder
 }
 
+/** The library has no folder downloads could be written to. */
 class NoWritableLibraryFolder : Exception()
+
+/**
+ * The folder of the book is there, but a file could not be written. Kept apart from a plain
+ * [java.io.IOException], which the manager reports as a network problem.
+ */
+class LibraryWriteFailed(cause: Throwable? = null) : Exception(cause)

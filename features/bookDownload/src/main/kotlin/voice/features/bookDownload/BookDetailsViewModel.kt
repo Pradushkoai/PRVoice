@@ -18,7 +18,9 @@ import voice.core.common.DispatcherProvider
 import voice.core.common.MainScope
 import voice.core.downloader.BookDownloadManager
 import voice.core.downloader.DownloadWithProgress
+import voice.navigation.Destination
 import voice.navigation.Navigator
+import voice.navigation.Origin
 
 @AssistedInject
 class BookDetailsViewModel(
@@ -84,6 +86,11 @@ class BookDetailsViewModel(
 
   fun onResumeClick() {
     downloadManager.resume(BookDownloadManager.downloadIdOf(result))
+  }
+
+  /** A download failed for lack of a writable library folder; the picker adds one. */
+  fun onAddFolderClick() {
+    navigator.goTo(Destination.AddContent(Origin.Default))
   }
 
   @AssistedFactory

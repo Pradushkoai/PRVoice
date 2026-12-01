@@ -39,19 +39,32 @@ class SafDownloadFolderProvider(
       }
       val root = libraryRoot() ?: throw NoWritableLibraryFolder()
       val (rootUri, folderType) = root
-      val folderUri = SafDownloadTarget(context, rootUri, folderType).createBookFolder(download)
+      val folderUri =
+        try {
+          SafDownloadTarget(context, rootUri, folderType).createBookFolder(download)
+        } catch (exception: IOException) {
+          throw LibraryWriteFailed(exception)
+        }
       BookDownloadFolder(folderUri.toString(), SafBookFolderWriter(context, folderUri))
     }
 
-  /** Downloads go into the first root, author or single book folder of the library. */
+  /**
+   * Downloads go into the first writable root or author folder of the library. A single book folder
+   * is no destination: it already is one book, and a second book inside it would become its
+   * chapters.
+   */
   private suspend fun libraryRoot(): Pair<Uri, FolderType>? {
-    val folders = audiobookFolders.all().first()
-    for (folderType in listOf(FolderType.Root, FolderType.Author, FolderType.SingleFolder)) {
+    val folders = audiobookFolders.writable().first()
+    for (folderType in DESTINATION_TYPES) {
       folders[folderType]?.firstOrNull()?.let {
-        return it.uri to folderType
+        return it to folderType
       }
     }
     return null
+  }
+
+  private companion object {
+    val DESTINATION_TYPES = listOf(FolderType.Root, FolderType.Author)
   }
 }
 
@@ -70,11 +83,10 @@ internal class SafDownloadTarget(
 
   fun createBookFolder(download: BookDownload): Uri {
     var directory = rootDocumentUri
-    if (folderType == FolderType.Root || folderType == FolderType.Author) {
-      directory =
-        findOrCreateDirectory(directory, folderName(download.author ?: download.sourceName))
+    for (name in folderPathOf(folderType, download)) {
+      directory = findOrCreateDirectory(directory, folderName(name))
     }
-    return findOrCreateDirectory(directory, folderName(download.title))
+    return directory
   }
 
   private fun findOrCreateDirectory(parent: Uri, name: String): Uri {
@@ -127,6 +139,22 @@ internal class SafDownloadTarget(
   }
 }
 
+/**
+ * The folders below the library root that hold a book, outermost first. A root folder keeps one
+ * folder per book right below it, an author folder groups them by author first. Both match what the
+ * scanner reads back, so the book shows up under its own name.
+ */
+internal fun folderPathOf(
+  folderType: FolderType,
+  download: BookDownload,
+): List<String> =
+  when (folderType) {
+    FolderType.Author -> listOf(download.author ?: download.sourceName, download.title)
+    FolderType.Root,
+    FolderType.SingleFolder,
+    FolderType.SingleFile -> listOf(download.title)
+  }
+
 /** Writes the audio files of a book through the storage access framework. */
 internal class SafBookFolderWriter(
   private val context: Context,
@@ -165,9 +193,8 @@ internal class SafBookFolderWriter(
         folderUri,
         mimeOf(fileName),
         fileName,
-      ) ?: throw IOException("Could not create a file for the download")
-    return context.contentResolver.openOutputStream(uri, "w")
-      ?: throw IOException("Could not open a file for the download")
+      ) ?: throw LibraryWriteFailed()
+    return context.contentResolver.openOutputStream(uri, "w") ?: throw LibraryWriteFailed()
   }
 
   private fun documentUri(): Uri? =

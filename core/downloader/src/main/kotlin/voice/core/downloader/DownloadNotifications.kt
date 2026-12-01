@@ -154,7 +154,9 @@ class BookDownloadService : android.app.Service() {
     val running =
       graph.bookDownloadManager.downloads.value
         .firstOrNull {
-          it.download.state == DownloadState.RUNNING || it.download.state == DownloadState.RESOLVING
+          it.download.state == DownloadState.RUNNING ||
+            it.download.state == DownloadState.IMPORTING ||
+            it.download.state == DownloadState.RESOLVING
         }
         ?.download
     startForeground(

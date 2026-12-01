@@ -145,6 +145,8 @@
     <string name="bookdownload.details.download">Download into the library</string>
     <!-- Number of files a book from the download feature consists of. -->
     <string name="bookdownload.details.files">Files: %1$d</string>
+    <!-- Shown in the book details of the download feature while the fetched files are copied into the library folder. -->
+    <string name="bookdownload.details.importing">Copying into the library…</string>
     <!-- Shown in the book details of the download feature once all files are in the library. -->
     <string name="bookdownload.details.in_library">In your library</string>
     <!-- Seeds and peers of a running torrent download, like "4 seeds · 2 peers". -->
@@ -169,16 +171,20 @@
     <string name="bookdownload.downloads.resume">Continue</string>
     <!-- Title of the screen with the queued, running and finished downloads. -->
     <string name="bookdownload.downloads.title">Downloads</string>
+    <!-- Action in the details of a failed download that opens the picker of a library folder. -->
+    <string name="bookdownload.error.add_folder">Add a library folder</string>
     <!-- Error text in the book details of the download feature, when the source site changed and the parser needs an update. -->
     <string name="bookdownload.error.changed">The site changed. The source needs an update.</string>
     <!-- Error text in the book details of the download feature, when the download failed because of the connection. -->
     <string name="bookdownload.error.network">The download failed. Check your connection and try again.</string>
-    <!-- Error text in the book details of the download feature, when the torrent metadata didn't arrive, usually because nobody seeds the torrent. -->
-    <string name="bookdownload.error.no_metadata">Couldn\'t read the torrent. Is anyone still seeding it?</string>
     <!-- Error text in the book details of the download feature, when the library has no folder to download into. -->
     <string name="bookdownload.error.no_folder">Add a library folder first, then download the book.</string>
+    <!-- Error text in the book details of the download feature, when the torrent metadata didn't arrive, usually because nobody seeds the torrent. -->
+    <string name="bookdownload.error.no_metadata">Couldn\'t read the torrent. Is anyone still seeding it?</string>
     <!-- Error text in the book details of the download feature, when the download failed for an unknown reason. -->
     <string name="bookdownload.error.unknown">The download failed.</string>
+    <!-- Error text in the book details of the download feature, when the library folder exists but a file could not be written into it, like when it is read-only. -->
+    <string name="bookdownload.error.write">Couldn\'t write into the library folder. Check that it isn\'t read-only.</string>
     <!-- Name of the notification channel for books that download from the online sources. -->
     <string name="bookdownload.notification.channel">Book downloads</string>
     <!-- Notification title while a book downloads and nothing reported in yet. -->
