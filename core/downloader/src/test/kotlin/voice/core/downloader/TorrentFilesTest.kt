@@ -4,26 +4,32 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import voice.core.data.isAudioFileName
 
 class TorrentFilesTest {
 
   @Test
   fun `audio files are recognized across extensions and folders`() {
-    assertTrue("Book/Chapter 01.mp3".isAudioFile())
-    assertTrue("book.m4b".isAudioFile())
-    assertTrue("Chapter.OGG".isAudioFile())
-    assertTrue("01.opus".isAudioFile())
-    assertTrue("track.flac".isAudioFile())
+    assertTrue(isAudioFileName("Book/Chapter 01.mp3"))
+    assertTrue(isAudioFileName("book.m4b"))
+    assertTrue(isAudioFileName("Chapter.OGG"))
+    assertTrue(isAudioFileName("01.opus"))
+    assertTrue(isAudioFileName("track.flac"))
+    // the scanner and the player know these too, so a torrent of them is worth downloading
+    assertTrue(isAudioFileName("book.mka"))
+    assertTrue(isAudioFileName("book.webm"))
   }
 
   @Test
   fun `junk files of audiobook torrents stay out`() {
-    assertFalse("cover.jpg".isAudioFile())
-    assertFalse("book.nfo".isAudioFile())
-    assertFalse("readme.txt".isAudioFile())
-    assertFalse("visit.url".isAudioFile())
-    assertFalse("cover".isAudioFile())
-    assertFalse("sample.mp3.exe".isAudioFile())
+    assertFalse(isAudioFileName("cover.jpg"))
+    assertFalse(isAudioFileName("book.nfo"))
+    assertFalse(isAudioFileName("readme.txt"))
+    assertFalse(isAudioFileName("visit.url"))
+    assertFalse(isAudioFileName("cover"))
+    assertFalse(isAudioFileName("sample.mp3.exe"))
+    // the player can't play wma, so it isn't audio for the app
+    assertFalse(isAudioFileName("book.wma"))
   }
 
   @Test

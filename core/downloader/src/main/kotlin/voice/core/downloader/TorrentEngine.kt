@@ -1,6 +1,7 @@
 package voice.core.downloader
 
 import java.io.File
+import voice.core.data.isAudioFileName
 
 /** A file inside a torrent, addressed by the index libtorrent knows it under. */
 data class TorrentFile(
@@ -19,7 +20,7 @@ class ResolvedTorrent(
   val metadataFile: File,
 ) {
   /** The audio files of the torrent, junk like nfo files and covers left out. */
-  val audioFiles: List<TorrentFile> = files.filter { it.path.isAudioFile() }
+  val audioFiles: List<TorrentFile> = files.filter { isAudioFileName(it.path) }
 
   val audioBytes: Long = audioFiles.sumOf { it.sizeBytes }
 }
@@ -56,19 +57,3 @@ interface TorrentEngine {
     onStats: suspend (TorrentStats) -> Unit,
   )
 }
-
-/** Audiobooks ship with junk like .nfo, .txt and .jpg files; only the audio is wanted. */
-internal fun String.isAudioFile(): Boolean =
-  when (substringAfterLast('.', "").lowercase()) {
-    "mp3",
-    "m4a",
-    "m4b",
-    "ogg",
-    "oga",
-    "opus",
-    "flac",
-    "wav",
-    "aac",
-    "wma" -> true
-    else -> false
-  }
